@@ -50,6 +50,11 @@ services:
         condition: service_completed_successfully
     env_file:
       - ./apps/oracle/.env
+    volumes:
+      # Seed writes a fresh CONTRACT_ADDRESS to host ./apps/oracle/.env
+      # AFTER the oracle image is built, so overlay it at runtime.
+      # (The image bakes .env.example as a fallback for the mandatory ./.env check.)
+      - ./apps/oracle/.env:/app/.env:ro
     environment:
       ETHEREUM_URL: "http://anvil:8540"
     healthcheck:
