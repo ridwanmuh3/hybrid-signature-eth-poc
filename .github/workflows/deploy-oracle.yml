@@ -13,9 +13,9 @@ permissions:
   packages: write
 
 env:
-  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-hybrid-pqc-poc' }}
-  AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'southeastasia' }}
-  AZURE_ACA_ENV: ${{ vars.AZURE_ACA_ENV || 'cae-hybrid-pqc-poc' }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-hybrid-ethereum-pqc-poc' }}
+  AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+  AZURE_ACA_ENV: ${{ vars.AZURE_ACA_ENV || 'cae-hybrid-ethereum-pqc-poc' }}
   AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP || 'hybrid-pqc-oracle' }}
   SIGN_RATE_LIMIT_MAX: ${{ vars.SIGN_RATE_LIMIT_MAX || '5' }}
 
@@ -61,6 +61,7 @@ jobs:
   deploy-azure:
     needs: build-and-push
     runs-on: ubuntu-latest
+    environment: deploy-env
     steps:
       - name: Check required secrets
         env:

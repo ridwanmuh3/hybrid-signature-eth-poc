@@ -18,6 +18,7 @@ env:
 jobs:
   deploy-pages:
     runs-on: ubuntu-latest
+    environment: deploy-env
     defaults:
       run:
         working-directory: apps/web
