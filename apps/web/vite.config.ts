@@ -8,17 +8,39 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   build: {
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router'],
-          'vendor-wagmi': ['viem', 'wagmi', '@tanstack/react-query', 'axios'],
-          'vendor-ui': ['lucide-react', 'class-variance-authority', 'clsx', 'tailwind-merge', 'zod'],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (
+            id.includes("react-dom") ||
+            id.includes("react-router") ||
+            id.includes("/react/")
+          ) {
+            return "vendor-react";
+          }
+          if (
+            id.includes("viem") ||
+            id.includes("wagmi") ||
+            id.includes("@tanstack/react-query") ||
+            id.includes("axios")
+          ) {
+            return "vendor-wagmi";
+          }
+          if (
+            id.includes("lucide-react") ||
+            id.includes("class-variance-authority") ||
+            id.includes("clsx") ||
+            id.includes("tailwind-merge") ||
+            id.includes("zod")
+          ) {
+            return "vendor-ui";
+          }
         },
       },
     },

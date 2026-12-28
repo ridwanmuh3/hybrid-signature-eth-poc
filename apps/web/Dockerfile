@@ -1,11 +1,14 @@
 # ── Build stage ──────────────────────────────────────────────────────
-FROM node:20-slim AS builder
+FROM node:26-alpine AS builder
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN npm install -g pnpm@12.31.0
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# esbuild's postinstall (native-binary installer, required by vite build) is
+# allow-listed via `allowBuilds` in pnpm-workspace.yaml — without that file
+# pnpm ≥10 aborts with ERR_PNPM_IGNORED_BUILDS.
 RUN pnpm install --frozen-lockfile
 
 COPY . .
@@ -22,6 +25,26 @@ ENV VITE_ETHEREUM_RPC_URL=${VITE_ETHEREUM_RPC_URL}
 ENV VITE_SEPOLIA_RPC_URL=${VITE_SEPOLIA_RPC_URL}
 
 RUN pnpm build
+
+# ── Dev stage ────────────────────────────────────────────────────────
+# Vite dev server with HMR for local development (port 5173).
+# Selected via `target: dev` in docker-compose.yml.
+FROM node:26-alpine AS dev
+
+RUN npm install -g pnpm@12.31.0
+
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+
+EXPOSE 5173
+
+# --host 0.0.0.0 is required: without it vite listens on localhost only
+# and is unreachable from outside the container.
+CMD ["pnpm", "dev", "--host", "0.0.0.0", "--port", "5173"]
 
 # ── Runtime stage ────────────────────────────────────────────────────
 FROM nginx:alpine

@@ -102,7 +102,7 @@ func SendAndSignTransactionHandler(viperConfig *viper.Viper, client *ethclient.C
 		}
 
 		amountBig, ok := new(big.Int).SetString(req.Amount, 10)
-		if !ok {
+		if !ok || amountBig.Sign() <= 0 {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 				"status": "error", "message": "Invalid amount format",
 			})
@@ -191,18 +191,19 @@ func SendAndSignTransactionHandler(viperConfig *viper.Viper, client *ethclient.C
 	}
 }
 
-func VerifyTransactionByHashHandler(client *ethclient.Client) fiber.Handler {		return func(c *fiber.Ctx) error {
-			req := new(model.VerifyByHashRequest)
-			if err := c.BodyParser(req); err != nil {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-					"status": "error", "message": "Invalid request body: " + err.Error(),
-				})
-			}
-			if err := req.Validate(); err != nil {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-					"status": "error", "message": err.Error(),
-				})
-			}
+func VerifyTransactionByHashHandler(client *ethclient.Client, contractAddress common.Address) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		req := new(model.VerifyByHashRequest)
+		if err := c.BodyParser(req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"status": "error", "message": "Invalid request body: " + err.Error(),
+			})
+		}
+		if err := req.Validate(); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"status": "error", "message": err.Error(),
+			})
+		}
 
 		publicKeyBytes, err := hexutil.Decode(req.PublicKey)
 		if err != nil {
@@ -227,10 +228,29 @@ func VerifyTransactionByHashHandler(client *ethclient.Client) fiber.Handler {		r
 			return fiber.NewError(fiber.StatusBadRequest, "Transaction is still pending")
 		}
 
+		if tx.To() == nil || *tx.To() != contractAddress {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"tx_hash":        req.TxHash,
+				"valid":          false,
+				"verify_message": "Verification Failed",
+				"note":           "Transaction target does not match configured contract",
+			})
+		}
+
 		receipt, err := client.TransactionReceipt(c.Context(), txHash)
 		if err != nil {
 			log.Infof("error getting receipt: %v", err)
 			return fiber.ErrInternalServerError
+		}
+
+		if receipt.Status != ethtypes.ReceiptStatusSuccessful {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"tx_hash":        req.TxHash,
+				"status":         receipt.Status,
+				"valid":          false,
+				"verify_message": "Verification Failed",
+				"note":           "Transaction reverted on-chain",
+			})
 		}
 
 		decoder, err := chain.NewTransactionDecoder()

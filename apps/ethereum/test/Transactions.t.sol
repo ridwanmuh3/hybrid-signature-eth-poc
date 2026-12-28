@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity ^0.8.31;
+pragma solidity ^0.8.38;
 
 import {Test} from "forge-std/Test.sol";
 import {Transactions} from "../src/Transactions.sol";
@@ -107,8 +107,7 @@ contract TransactionsTest is Test {
     }
 
     // Default helper: pure-PQC mode so on-chain ECDSA check is skipped (needsEcdsa=false).
-    // Tests that exercise ECDSA explicitly override signingAlgorithm/signingMode and
-    // supply a real 65-byte signature.
+    // Supplies a non-empty PQC signature to satisfy the conformance guard.
     function _buildParams(uint256 nonce) internal view returns (Transactions.TxParams memory) {
         return Transactions.TxParams({
             nonce: nonce,
@@ -119,7 +118,7 @@ contract TransactionsTest is Test {
             message: "hello",
             amount: 100,
             ecdsaSignature: new bytes(0),
-            pqSignature: new bytes(0)
+            pqSignature: hex"01"
         });
     }
 
@@ -323,7 +322,7 @@ contract TransactionsTest is Test {
             message: "Hello",
             amount: 5 ether,
             ecdsaSignature: ecdsaSig,
-            pqSignature: new bytes(0)
+            pqSignature: hex"01"
         });
 
         vm.prank(anvilOracle);
@@ -549,6 +548,143 @@ contract TransactionsTest is Test {
         vm.prank(sender);
         transactions.withdraw(5 ether);
         assertEq(transactions.balances(sender), 0);
+    }
+
+    // =========================================================================
+    // Conformance & Stateless Fuzz Tests
+    // =========================================================================
+
+    function test_Conformance_RejectsInvalidSigningMode() public {
+        Transactions.TxParams memory params = _buildParams(1);
+        params.signingMode = "HYBRID";
+        vm.prank(oracle);
+        vm.expectRevert("Invalid signing mode");
+        transactions.sendTransaction(params);
+    }
+
+    function test_Conformance_RejectsEmptyAlgorithm() public {
+        Transactions.TxParams memory params = _buildParams(1);
+        params.signingAlgorithm = "";
+        vm.prank(oracle);
+        vm.expectRevert("Signing algorithm required");
+        transactions.sendTransaction(params);
+    }
+
+    function test_Conformance_RejectsEmptyPQCSignature_Single() public {
+        Transactions.TxParams memory params = _buildParams(1);
+        params.pqSignature = new bytes(0);
+        vm.prank(oracle);
+        vm.expectRevert("PQC signature required");
+        transactions.sendTransaction(params);
+    }
+
+    function test_Conformance_RejectsEmptyPQCSignature_Hybrid() public {
+        uint256 signerKey = 0xA11CE;
+        address signerAddr = vm.addr(signerKey);
+        vm.deal(signerAddr, 1 ether);
+        vm.prank(signerAddr);
+        transactions.deposit{value: 1 ether}();
+
+        bytes32 h = _computeHash(1, signerAddr, receiver, "Hybrid-Secp256k1-ML-DSA-65", "hybrid", "hello", 100);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, h);
+        bytes memory sig = abi.encodePacked(r, s, v);
+
+        Transactions.TxParams memory params = Transactions.TxParams({
+            nonce: 1,
+            sender: signerAddr,
+            receiver: receiver,
+            signingAlgorithm: "Hybrid-Secp256k1-ML-DSA-65",
+            signingMode: "hybrid",
+            message: "hello",
+            amount: 100,
+            ecdsaSignature: sig,
+            pqSignature: new bytes(0)
+        });
+
+        vm.prank(oracle);
+        vm.expectRevert("PQC signature required");
+        transactions.sendTransaction(params);
+    }
+
+    function testFuzz_DepositWithdraw(uint96 rawDeposit, uint96 rawWithdraw) public {
+        address user = makeAddr("fuzzUser");
+        uint256 depositAmt = bound(rawDeposit, 1, 50 ether);
+        uint256 withdrawAmt = bound(rawWithdraw, 1, depositAmt);
+
+        vm.deal(user, depositAmt);
+        vm.startPrank(user);
+        transactions.deposit{value: depositAmt}();
+        transactions.withdraw(withdrawAmt);
+        vm.stopPrank();
+
+        assertEq(transactions.balances(user), depositAmt - withdrawAmt);
+        assertEq(user.balance, withdrawAmt);
+    }
+
+    function testFuzz_HighSRejected(uint128 rawNonce, uint96 rawAmount, string calldata message) public {
+        uint256 signerKey = 0xB0B;
+        address signerAddr = vm.addr(signerKey);
+        uint256 nonce = bound(rawNonce, 1, type(uint128).max);
+        uint256 amount = bound(rawAmount, 1, 5 ether);
+
+        vm.deal(signerAddr, amount);
+        vm.prank(signerAddr);
+        transactions.deposit{value: amount}();
+
+        bytes32 h = _computeHash(nonce, signerAddr, receiver, "ECDSA", "single", message, amount);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, h);
+        bytes memory highS = abi.encodePacked(r, bytes32(SECP256K1_N - uint256(s)), v == 27 ? uint8(28) : uint8(27));
+
+        Transactions.TxParams memory params = Transactions.TxParams({
+            nonce: nonce,
+            sender: signerAddr,
+            receiver: receiver,
+            signingAlgorithm: "ECDSA",
+            signingMode: "single",
+            message: message,
+            amount: amount,
+            ecdsaSignature: highS,
+            pqSignature: new bytes(0)
+        });
+
+        vm.prank(oracle);
+        vm.expectRevert("Invalid s value");
+        transactions.sendTransaction(params);
+    }
+
+    function testFuzz_SendTransaction_ValidECDSA(uint128 rawNonce, uint96 rawAmount, string calldata message) public {
+        uint256 signerKey = 0xCAFE;
+        address signerAddr = vm.addr(signerKey);
+        uint256 nonce = bound(rawNonce, 1, type(uint128).max);
+        uint256 amount = bound(rawAmount, 1, 5 ether);
+
+        vm.deal(signerAddr, amount);
+        vm.prank(signerAddr);
+        transactions.deposit{value: amount}();
+
+        bytes32 h = _computeHash(nonce, signerAddr, receiver, "ECDSA", "single", message, amount);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, h);
+        bytes memory sig = abi.encodePacked(r, s, v);
+
+        Transactions.TxParams memory params = Transactions.TxParams({
+            nonce: nonce,
+            sender: signerAddr,
+            receiver: receiver,
+            signingAlgorithm: "ECDSA",
+            signingMode: "single",
+            message: message,
+            amount: amount,
+            ecdsaSignature: sig,
+            pqSignature: new bytes(0)
+        });
+
+        uint256 recvBefore = transactions.balances(receiver);
+        vm.prank(oracle);
+        transactions.sendTransaction(params);
+
+        assertEq(transactions.getUserNonce(signerAddr), nonce);
+        assertEq(transactions.balances(signerAddr), 0);
+        assertEq(transactions.balances(receiver), recvBefore + amount);
     }
 
     // -------------------------------------------------------------------------

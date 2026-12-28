@@ -92,8 +92,8 @@ const GenerateKeypairResult = ({ keypair }: PropsType) => {
                 content={keypair?.private_key || ""}
               />
             </div>
-            <p className="text-xs text-red-500/80 font-medium mt-1">
-              *Never share your private key with anyone.
+            <p className="text-xs text-muted-foreground mt-1">
+              Temporary testnet key only. Do not store real funds here.
             </p>
           </div>
           <div className="flex gap-1 justify-between flex-col">
@@ -101,7 +101,7 @@ const GenerateKeypairResult = ({ keypair }: PropsType) => {
             <div className="relative">
               <p className="text-muted-foreground text-sm break-all py-2.5 px-3 pr-12 border-input border rounded-md shadow-sm">
                 {keypair?.public_key
-                  ? trimLongText(keypair?.public_key!, 100)
+                  ? trimLongText(keypair.public_key, 100)
                   : ""}
               </p>
               <CopyClipboardButton
@@ -112,16 +112,16 @@ const GenerateKeypairResult = ({ keypair }: PropsType) => {
             </div>
           </div>
           <Alert
-            className="bg-yellow-50 text-yellow-800 border-yellow-200 flex items-center"
+            className="bg-muted/50 text-foreground border-border flex items-center"
             variant="default"
           >
-            <Info className="h-4 w-4 text-yellow-600" />
+            <Info className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <div>
-              <AlertTitle className="text-semibold">
-                Please save your keypair securely
+              <AlertTitle className="font-semibold">
+                Save the public key if you want to verify later
               </AlertTitle>
-              <AlertDescription className="text-yellow-800">
-                Store your keypair on secure file or storage!
+              <AlertDescription className="text-muted-foreground">
+                This keypair is for testnet research only. Discard it after finishing your test.
               </AlertDescription>
             </div>
           </Alert>

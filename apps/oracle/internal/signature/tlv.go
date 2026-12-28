@@ -41,12 +41,18 @@ const (
 )
 
 var (
-	ErrInvalidMagic   = errors.New("invalid TLV magic: not a hybrid blob")
-	ErrInvalidVersion = errors.New("unsupported TLV version")
-	ErrMissingField   = errors.New("required TLV field missing")
-	ErrTruncated      = errors.New("TLV blob truncated")
-	ErrDuplicateTag   = errors.New("duplicate TLV tag")
+	ErrInvalidMagic      = errors.New("invalid TLV magic: not a hybrid blob")
+	ErrInvalidVersion    = errors.New("unsupported TLV version")
+	ErrMissingField      = errors.New("required TLV field missing")
+	ErrTruncated         = errors.New("TLV blob truncated")
+	ErrDuplicateTag      = errors.New("duplicate TLV tag")
+	ErrUnknownTag        = errors.New("unknown TLV tag")
+	ErrNonCanonicalOrder = errors.New("non-canonical TLV tag order")
 )
+
+func isKnownTag(tag byte) bool {
+	return tag >= TagAlgorithm && tag <= TagPQCSig
+}
 
 // tlvMaxBlobSize bounds an entire decoded TLV blob. liboqs's largest signature
 // at our supported levels (Falcon-1024 ≤ 1280 B, MAYO-5 ≈ 838 B, ML-DSA-87
@@ -119,9 +125,13 @@ func encodeTLV(fields []tlvField) []byte {
 //
 // Hardening properties:
 //   - Rejects blobs larger than tlvMaxBlobSize to bound memory.
+//   - Rejects unknown tags outside 0x01..0x07.
 //   - Rejects duplicate tags so an attacker cannot smuggle a second value
 //     for a critical tag (e.g. two TagECDSAPriv entries) and have the
 //     last-writer-wins decoder pick a hostile value.
+//   - Enforces strictly increasing tag order so each decoded field map has a
+//     unique canonical wire encoding (non-malleability).
+//   - Requires a non-empty TagAlgorithm field as mandated by the wire spec.
 //   - All length arithmetic uses uint64 conversions so a maliciously large
 //     declared length cannot overflow int and bypass the bounds check.
 func decodeTLV(data []byte) (map[byte][]byte, error) {
@@ -141,11 +151,16 @@ func decodeTLV(data []byte) (map[byte][]byte, error) {
 	fields := make(map[byte][]byte)
 	pos := uint64(5)
 	end := uint64(len(data))
+	hasPrev := false
+	var prevTag byte
 	for pos < end {
 		if pos+5 > end {
 			return nil, ErrTruncated
 		}
 		tag := data[pos]
+		if !isKnownTag(tag) {
+			return nil, fmt.Errorf("%w: tag 0x%02x", ErrUnknownTag, tag)
+		}
 		fieldLen := uint64(binary.BigEndian.Uint32(data[pos+1 : pos+5]))
 		pos += 5
 		if pos+fieldLen > end {
@@ -154,10 +169,18 @@ func decodeTLV(data []byte) (map[byte][]byte, error) {
 		if _, exists := fields[tag]; exists {
 			return nil, fmt.Errorf("%w: tag 0x%02x", ErrDuplicateTag, tag)
 		}
+		if hasPrev && tag <= prevTag {
+			return nil, fmt.Errorf("%w: tag 0x%02x after 0x%02x", ErrNonCanonicalOrder, tag, prevTag)
+		}
 		v := make([]byte, fieldLen)
 		copy(v, data[pos:pos+fieldLen])
 		fields[tag] = v
+		hasPrev = true
+		prevTag = tag
 		pos += fieldLen
+	}
+	if alg, ok := fields[TagAlgorithm]; !ok || len(alg) == 0 {
+		return nil, fmt.Errorf("%w: tag 0x%02x", ErrMissingField, TagAlgorithm)
 	}
 	return fields, nil
 }

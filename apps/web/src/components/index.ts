@@ -1,4 +1,5 @@
 export { default as Header } from "./shared/Header";
+export { default as NetworkNotice } from "./shared/NetworkNotice";
 export { default as Connection } from "./web3/Connection";
 export { default as WalletOptions } from "./web3/WalletOptions";
 export { default as WalletInfo } from "./web3/WalletInfo";

@@ -6,22 +6,24 @@ import { useTxResultStore } from "@/stores/transaction";
 import { useKeypairStore } from "@/stores/keypair";
 
 const NoKeypairPrompt = () => (
-  <Card className="max-h-fit gap-3 border-amber-200 bg-amber-50 shadow-sm animate-in fade-in slide-in-from-top-4 duration-500">
+  <Card className="max-h-fit gap-3 border-border bg-background shadow-sm animate-in fade-in slide-in-from-top-4 duration-500">
     <CardContent className="pt-6 flex flex-col items-center gap-4 text-center">
-      <div className="p-3 border border-amber-300 bg-amber-100 rounded-md">
-        <KeyRound className="size-6 text-amber-700" />
+      <div className="p-3 border border-input bg-muted rounded-md">
+        <KeyRound className="size-6 text-foreground" aria-hidden="true" />
       </div>
       <div>
-        <p className="font-semibold text-amber-900 text-sm">No keypair detected</p>
-        <p className="text-amber-700 text-sm mt-1">
-          Generate a keypair before sending a transaction.
+        <p className="font-semibold text-foreground text-sm">
+          No temporary keypair yet
+        </p>
+        <p className="text-muted-foreground text-sm mt-1">
+          Create a burner key and generate a test keypair before sending a transaction. Personal wallet keys are not allowed.
         </p>
       </div>
       <NavLink
         to="/generate-keypair"
-        className="px-4 py-2 bg-amber-700 text-white text-sm font-semibold rounded-md hover:bg-amber-800"
+        className="px-4 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-md hover:opacity-90"
       >
-        Generate Keypair
+        Go to Generate Keypair
       </NavLink>
     </CardContent>
   </Card>

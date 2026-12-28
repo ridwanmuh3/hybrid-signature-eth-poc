@@ -7,9 +7,9 @@ export const pqcAlgorithms = [
   "MAYO-1",
   "MAYO-3",
   "MAYO-5",
-  "SNOVA_24_5_4",
-  "SNOVA_37_8_4",
-  "SNOVA_60_10_4",
+  "SNOVA_I_K",
+  "SNOVA_III_K",
+  "SNOVA_V_K",
 ] as const;
 
 export const signatureAlgorithmMode: Readonly<["single", "hybrid"]> = [
