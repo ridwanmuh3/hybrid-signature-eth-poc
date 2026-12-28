@@ -5,7 +5,9 @@ export const foundrynet = defineChain({
   name: "Foundry Local Net",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: {
-    default: { http: ["http://localhost:8540"] },
+    default: {
+      http: [import.meta.env.VITE_ETHEREUM_RPC_URL || "http://localhost:8540"],
+    },
   },
   blockExplorers: {
     default: { name: "Etherscan", url: "https://etherscan.io" },
@@ -25,6 +27,6 @@ export const sepolianet = defineChain({
     },
   },
   blockExplorers: {
-    default: { name: "Etherscan", url: "https://etherscan.io" },
+    default: { name: "Sepolia Etherscan", url: "https://sepolia.etherscan.io" },
   },
 });

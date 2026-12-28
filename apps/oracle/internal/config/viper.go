@@ -8,19 +8,18 @@ import (
 )
 
 func NewViper() *viper.Viper {
-	_, err := os.Stat("./.env")
-	if err != nil {
-		log.Fatalf("failed to read env file: %v", err)
-	}
-
 	config := viper.New()
+	config.AutomaticEnv()
 
-	config.SetConfigName(".env")
-	config.SetConfigType("env")
-	config.AddConfigPath("./")
-
-	if err := config.ReadInConfig(); err != nil {
-		log.Fatalf("failed to read env: %v", err)
+	if _, err := os.Stat("./.env"); err == nil {
+		config.SetConfigName(".env")
+		config.SetConfigType("env")
+		config.AddConfigPath("./")
+		if err := config.ReadInConfig(); err != nil {
+			log.Fatalf("failed to read env: %v", err)
+		}
+	} else {
+		log.Println("no ./.env file found; reading configuration from environment variables")
 	}
 
 	return config

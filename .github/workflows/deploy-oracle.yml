@@ -1,0 +1,181 @@
+name: Deploy Oracle to Azure Container Apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/oracle/**"
+      - ".github/workflows/deploy-oracle.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-hybrid-pqc-poc' }}
+  AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'southeastasia' }}
+  AZURE_ACA_ENV: ${{ vars.AZURE_ACA_ENV || 'cae-hybrid-pqc-poc' }}
+  AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP || 'hybrid-pqc-oracle' }}
+  SIGN_RATE_LIMIT_MAX: ${{ vars.SIGN_RATE_LIMIT_MAX || '5' }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Compute lowercase GHCR image tag
+        id: meta
+        run: |
+          OWNER_REPO=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "repo=ghcr.io/${OWNER_REPO}-oracle" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${OWNER_REPO}-oracle:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push oracle image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/oracle
+          file: apps/oracle/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}
+            ${{ steps.meta.outputs.repo }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-azure:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required secrets
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+          ETHEREUM_URL: ${{ secrets.ETHEREUM_URL }}
+          ORACLE_PRIVATE_KEY: ${{ secrets.ORACLE_PRIVATE_KEY }}
+          CONTRACT_ADDRESS: ${{ secrets.CONTRACT_ADDRESS }}
+          ALLOWED_ORIGINS: ${{ secrets.ALLOWED_ORIGINS }}
+        run: |
+          for name in AZURE_CREDENTIALS ETHEREUM_URL ORACLE_PRIVATE_KEY CONTRACT_ADDRESS ALLOWED_ORIGINS; do
+            if [ -z "${!name}" ]; then
+              echo "Missing required GitHub secret: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Ensure Azure Container Apps extension
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+
+      - name: Register required providers (idempotent)
+        run: |
+          az provider register --namespace Microsoft.App --wait
+          az provider register --namespace Microsoft.OperationalInsights --wait
+
+      - name: Ensure resource group and Container Apps environment
+        run: |
+          az group create \
+            --name "$AZURE_RESOURCE_GROUP" \
+            --location "$AZURE_LOCATION" \
+            --only-show-errors
+
+          if ! az containerapp env show \
+            --name "$AZURE_ACA_ENV" \
+            --resource-group "$AZURE_RESOURCE_GROUP" >/dev/null 2>&1; then
+            az containerapp env create \
+              --name "$AZURE_ACA_ENV" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --location "$AZURE_LOCATION" \
+              --only-show-errors
+          fi
+
+      - name: Deploy or update Container App (scale-to-zero)
+        env:
+          IMAGE: ${{ needs.build-and-push.outputs.image }}
+          ETHEREUM_URL: ${{ secrets.ETHEREUM_URL }}
+          ORACLE_PRIVATE_KEY: ${{ secrets.ORACLE_PRIVATE_KEY }}
+          CONTRACT_ADDRESS: ${{ secrets.CONTRACT_ADDRESS }}
+          ALLOWED_ORIGINS: ${{ secrets.ALLOWED_ORIGINS }}
+        run: |
+          if az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" >/dev/null 2>&1; then
+            az containerapp secret set \
+              --name "$AZURE_CONTAINER_APP" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --secrets \
+                "ethereum-url=${ETHEREUM_URL}" \
+                "oracle-private-key=${ORACLE_PRIVATE_KEY}" \
+              --only-show-errors
+
+            az containerapp update \
+              --name "$AZURE_CONTAINER_APP" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --image "$IMAGE" \
+              --cpu 0.25 \
+              --memory 0.5Gi \
+              --min-replicas 0 \
+              --max-replicas 1 \
+              --set-env-vars \
+                "CHAIN_ID=11155111" \
+                "CONTRACT_ADDRESS=${CONTRACT_ADDRESS}" \
+                "PORT=9000" \
+                "REQUIRE_HTTPS=true" \
+                "ALLOWED_ORIGINS=${ALLOWED_ORIGINS}" \
+                "SIGN_RATE_LIMIT_MAX=${SIGN_RATE_LIMIT_MAX}" \
+                "ETHEREUM_URL=secretref:ethereum-url" \
+                "ORACLE_PRIVATE_KEY=secretref:oracle-private-key" \
+              --only-show-errors
+          else
+            az containerapp create \
+              --name "$AZURE_CONTAINER_APP" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --environment "$AZURE_ACA_ENV" \
+              --image "$IMAGE" \
+              --ingress external \
+              --target-port 9000 \
+              --cpu 0.25 \
+              --memory 0.5Gi \
+              --min-replicas 0 \
+              --max-replicas 1 \
+              --secrets \
+                "ethereum-url=${ETHEREUM_URL}" \
+                "oracle-private-key=${ORACLE_PRIVATE_KEY}" \
+              --env-vars \
+                "CHAIN_ID=11155111" \
+                "CONTRACT_ADDRESS=${CONTRACT_ADDRESS}" \
+                "PORT=9000" \
+                "REQUIRE_HTTPS=true" \
+                "ALLOWED_ORIGINS=${ALLOWED_ORIGINS}" \
+                "SIGN_RATE_LIMIT_MAX=${SIGN_RATE_LIMIT_MAX}" \
+                "ETHEREUM_URL=secretref:ethereum-url" \
+                "ORACLE_PRIVATE_KEY=secretref:oracle-private-key" \
+              --only-show-errors
+          fi
+
+          FQDN=$(az containerapp show \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --query "properties.configuration.ingress.fqdn" \
+            -o tsv)
+          echo "Oracle deployed at: https://${FQDN}"
+          echo "Health check: https://${FQDN}/health"

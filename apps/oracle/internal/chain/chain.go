@@ -27,7 +27,7 @@ func NewTransactionDecoder() (*TransactionDecoder, error) {
 }
 
 func (d *TransactionDecoder) Decode(tx *types.Transaction) (*transactions.TransactionsTxParams, error) {
-	if len(tx.Data()) < 4 {
+	if tx == nil || len(tx.Data()) < 4 {
 		return nil, fmt.Errorf("invalid transaction data")
 	}
 
@@ -56,16 +56,39 @@ func (d *TransactionDecoder) MapToParams(unpackedResult []any) (*transactions.Tr
 	params := &transactions.TransactionsTxParams{}
 
 	if len(unpackedResult) >= 9 {
-		params.Nonce = unpackedResult[0].(*big.Int)
-		params.Sender = unpackedResult[1].(common.Address)
-		params.Receiver = unpackedResult[2].(common.Address)
-		params.SigningAlgorithm = unpackedResult[3].(string)
-		params.SigningMode = unpackedResult[4].(string)
-		params.Message = unpackedResult[5].(string)
-		params.Amount = unpackedResult[6].(*big.Int)
-		params.EcdsaSignature = unpackedResult[7].([]byte)
-		params.PqSignature = unpackedResult[8].([]byte)
+		var ok bool
+		if params.Nonce, ok = unpackedResult[0].(*big.Int); !ok {
+			return nil, fmt.Errorf("invalid nonce field type")
+		}
+		if params.Sender, ok = unpackedResult[1].(common.Address); !ok {
+			return nil, fmt.Errorf("invalid sender field type")
+		}
+		if params.Receiver, ok = unpackedResult[2].(common.Address); !ok {
+			return nil, fmt.Errorf("invalid receiver field type")
+		}
+		if params.SigningAlgorithm, ok = unpackedResult[3].(string); !ok {
+			return nil, fmt.Errorf("invalid signingAlgorithm field type")
+		}
+		if params.SigningMode, ok = unpackedResult[4].(string); !ok {
+			return nil, fmt.Errorf("invalid signingMode field type")
+		}
+		if params.Message, ok = unpackedResult[5].(string); !ok {
+			return nil, fmt.Errorf("invalid message field type")
+		}
+		if params.Amount, ok = unpackedResult[6].(*big.Int); !ok {
+			return nil, fmt.Errorf("invalid amount field type")
+		}
+		if params.EcdsaSignature, ok = unpackedResult[7].([]byte); !ok {
+			return nil, fmt.Errorf("invalid ecdsaSignature field type")
+		}
+		if params.PqSignature, ok = unpackedResult[8].([]byte); !ok {
+			return nil, fmt.Errorf("invalid pqSignature field type")
+		}
 		return params, nil
+	}
+
+	if len(unpackedResult) == 0 {
+		return nil, fmt.Errorf("empty unpacked result")
 	}
 
 	tempJSON, err := json.Marshal(unpackedResult[0])

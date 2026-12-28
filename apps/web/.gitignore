@@ -11,6 +11,8 @@ node_modules/
 dist
 dist-ssr
 *.local
+# Seeded by scripts/seed.sh (contract address changes every deploy)
+.env
 
 # Editor directories and files
 .vscode/*

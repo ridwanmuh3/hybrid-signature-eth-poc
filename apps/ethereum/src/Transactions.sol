@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity ^0.8.31;
+pragma solidity ^0.8.38;
 
 contract Transactions {
     address public immutable ORACLE;
@@ -110,11 +110,22 @@ contract Transactions {
         );
         require(balances[_params.sender] >= _params.amount, "Insufficient contract balance");
 
-        bool needsEcdsa = keccak256(bytes(_params.signingMode)) == keccak256(bytes("hybrid")) ||
-                          keccak256(bytes(_params.signingAlgorithm)) == keccak256(bytes("ECDSA"));
+        bytes32 modeHash = keccak256(bytes(_params.signingMode));
+        bytes32 algoHash = keccak256(bytes(_params.signingAlgorithm));
+        bool isHybrid = modeHash == keccak256(bytes("hybrid"));
+        bool isSingle = modeHash == keccak256(bytes("single"));
+        require(isHybrid || isSingle, "Invalid signing mode");
+        require(bytes(_params.signingAlgorithm).length > 0, "Signing algorithm required");
+
+        bool isEcdsaSingle = isSingle && algoHash == keccak256(bytes("ECDSA"));
+        bool needsEcdsa = isHybrid || isEcdsaSingle;
+        bool needsPqc = isHybrid || !isEcdsaSingle;
         if (needsEcdsa) {
             require(_params.ecdsaSignature.length == 65, "ECDSA signature required");
             require(verifySignature(_params), "On-chain ECDSA verification failed");
+        }
+        if (needsPqc) {
+            require(_params.pqSignature.length > 0, "PQC signature required");
         }
 
         balances[_params.sender] -= _params.amount;

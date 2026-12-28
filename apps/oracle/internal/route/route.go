@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
@@ -24,14 +25,25 @@ func Setup(app *fiber.App, viperConfig *viper.Viper, client *ethclient.Client, c
 		})
 	})
 
-	// Rate limiter: 30 requests per second per IP, with burst up to 60
+	// General API rate limit: 10 requests per second per IP.
 	api := app.Group("/api", limiter.New(limiter.Config{
-		Max:        30,
+		Max:        10,
 		Expiration: 1 * time.Second,
 	}))
 
+	// Stricter limit on /api/sign because the oracle pays Sepolia gas for each tx.
+	signMax := viperConfig.GetInt("SIGN_RATE_LIMIT_MAX")
+	if signMax <= 0 {
+		signMax = 5
+	}
+	signLimiter := limiter.New(limiter.Config{
+		Max:        signMax,
+		Expiration: 1 * time.Minute,
+	})
+
 	api.Post("/generate-key", handler.GenerateKeypairHandler)
-	api.Post("/sign", handler.SendAndSignTransactionHandler(viperConfig, client, contractInstance))
+	api.Post("/sign", signLimiter, handler.SendAndSignTransactionHandler(viperConfig, client, contractInstance))
 	api.Get("/transactions/:txhash", handler.GetTransactionByHashHandler(client))
-	api.Post("/verify", handler.VerifyTransactionByHashHandler(client))
+	contractAddress := common.HexToAddress(viperConfig.GetString("CONTRACT_ADDRESS"))
+	api.Post("/verify", handler.VerifyTransactionByHashHandler(client, contractAddress))
 }

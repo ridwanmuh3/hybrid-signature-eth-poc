@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: UNLICENSED
-pragma solidity ^0.8.31;
+pragma solidity ^0.8.38;
 
 import {Script, console} from "forge-std/Script.sol";
 import {Transactions} from "../src/Transactions.sol";

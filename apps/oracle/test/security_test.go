@@ -162,14 +162,14 @@ func TestSecurity_DifferentMessageHash(t *testing.T) {
 }
 
 func TestSecurity_TamperedSignature_SNOVA(t *testing.T) {
-	k := newHybridKeys(t, "SNOVA_24_5_4")
-	sig := hybridSign(t, hashA, "SNOVA_24_5_4", k.privateKey)
+	k := newHybridKeys(t, "SNOVA_I_K")
+	sig := hybridSign(t, hashA, "SNOVA_I_K", k.privateKey)
 
 	tampered := make([]byte, len(sig))
 	copy(tampered, sig)
 	tampered[len(tampered)/2] ^= 0x01
 
-	valid, note := hybridVerify(hashA, "SNOVA_24_5_4", tampered, k.publicKey, k.sender)
+	valid, note := hybridVerify(hashA, "SNOVA_I_K", tampered, k.publicKey, k.sender)
 	assert.False(t, valid, "SNOVA tampered sig rejected: %s", note)
 }
 

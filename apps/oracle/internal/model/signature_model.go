@@ -2,15 +2,53 @@ package model
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 )
+
+func isHexChar(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+func isValidHexString(s string) bool {
+	if !strings.HasPrefix(s, "0x") || len(s) <= 2 || len(s)%2 != 0 {
+		return false
+	}
+	for i := 2; i < len(s); i++ {
+		if !isHexChar(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidHexAddress(s string) bool {
+	return len(s) == 42 && isValidHexString(s)
+}
+
+func isValidHexHash(s string) bool {
+	return len(s) == 66 && isValidHexString(s)
+}
+
+func isPositiveDecimal(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	n, ok := new(big.Int).SetString(s, 10)
+	return ok && n.Sign() > 0
+}
 
 // SupportedAlgorithms is the allowlist of PQC algorithms the oracle accepts.
 var SupportedAlgorithms = map[string]bool{
 	"ML-DSA-44": true, "ML-DSA-65": true, "ML-DSA-87": true,
 	"Falcon-512": true, "Falcon-1024": true,
 	"MAYO-1": true, "MAYO-3": true, "MAYO-5": true,
-	"SNOVA_24_5_4": true, "SNOVA_37_8_4": true, "SNOVA_60_10_4": true,
+	"SNOVA_I_K": true, "SNOVA_III_K": true, "SNOVA_V_K": true,
 }
 
 type GenerateKeypairRequest struct {
@@ -24,8 +62,8 @@ func (r *GenerateKeypairRequest) Validate() error {
 		return fmt.Errorf("mode must be 'single' or 'hybrid', got %q", r.Mode)
 	}
 	if r.Mode == "hybrid" {
-		if r.Algorithm == "" || r.Algorithm == "ECDSA" {
-			return fmt.Errorf("hybrid mode requires a PQC algorithm, not %q", r.Algorithm)
+		if !SupportedAlgorithms[r.Algorithm] {
+			return fmt.Errorf("hybrid mode requires a supported PQC algorithm, not %q", r.Algorithm)
 		}
 	}
 	if r.Mode == "single" && r.Algorithm != "ECDSA" {
@@ -48,27 +86,32 @@ type SendAndSignTxRequest struct {
 
 func (r *SendAndSignTxRequest) Validate() error {
 	var errs []string
-	if r.Sender == "" || !strings.HasPrefix(r.Sender, "0x") || len(r.Sender) != 42 {
+	if !isValidHexAddress(r.Sender) {
 		errs = append(errs, "sender must be a 0x-prefixed 40-hex-char address")
 	}
-	if r.Receiver == "" || !strings.HasPrefix(r.Receiver, "0x") || len(r.Receiver) != 42 {
+	if !isValidHexAddress(r.Receiver) {
 		errs = append(errs, "receiver must be a 0x-prefixed 40-hex-char address")
 	}
-	if r.Amount == "" {
-		errs = append(errs, "amount is required")
+	if isValidHexAddress(r.Sender) && isValidHexAddress(r.Receiver) && strings.EqualFold(r.Sender, r.Receiver) {
+		errs = append(errs, "sender must differ from receiver")
 	}
-	if r.PrivateKey == "" {
-		errs = append(errs, "private_key is required")
+	if !isPositiveDecimal(r.Amount) {
+		errs = append(errs, "amount must be a positive integer string")
+	}
+	if !isValidHexString(r.PrivateKey) {
+		errs = append(errs, "private_key must be a valid 0x-prefixed even-length hex string")
 	}
 	if r.Mode != "single" && r.Mode != "hybrid" {
 		errs = append(errs, "mode must be 'single' or 'hybrid'")
-	}
-	if r.Mode == "hybrid" {
-		if !strings.HasPrefix(r.Algorithm, "Hybrid-Secp256k1-") {
+	} else if r.Mode == "hybrid" {
+		const prefix = "Hybrid-Secp256k1-"
+		if !strings.HasPrefix(r.Algorithm, prefix) {
 			errs = append(errs, "hybrid mode requires algorithm prefixed with 'Hybrid-Secp256k1-'")
+		} else if !SupportedAlgorithms[strings.TrimPrefix(r.Algorithm, prefix)] {
+			errs = append(errs, fmt.Sprintf("unsupported hybrid PQC algorithm %q", r.Algorithm))
 		}
-	} else if r.Algorithm == "" {
-		errs = append(errs, "algorithm is required")
+	} else if r.Algorithm != "ECDSA" && !SupportedAlgorithms[r.Algorithm] {
+		errs = append(errs, fmt.Sprintf("unsupported algorithm %q", r.Algorithm))
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("validation failed: %s", strings.Join(errs, "; "))
@@ -83,11 +126,11 @@ type VerifyByHashRequest struct {
 
 func (r *VerifyByHashRequest) Validate() error {
 	var errs []string
-	if r.TxHash == "" || !strings.HasPrefix(r.TxHash, "0x") {
-		errs = append(errs, "tx_hash must be a 0x-prefixed hash")
+	if !isValidHexHash(r.TxHash) {
+		errs = append(errs, "tx_hash must be a 0x-prefixed 64-hex-char hash")
 	}
-	if r.PublicKey == "" || !strings.HasPrefix(r.PublicKey, "0x") {
-		errs = append(errs, "public_key must be a 0x-prefixed hex string")
+	if !isValidHexString(r.PublicKey) {
+		errs = append(errs, "public_key must be a valid 0x-prefixed even-length hex string")
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("validation failed: %s", strings.Join(errs, "; "))
