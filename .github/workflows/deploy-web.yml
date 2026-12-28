@@ -13,7 +13,7 @@ permissions:
   deployments: write
 
 env:
-  CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'hybrid-pqc-poc' }}
+  CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'hybrid-ethereum-pqc-poc' }}
 
 jobs:
   deploy-pages:

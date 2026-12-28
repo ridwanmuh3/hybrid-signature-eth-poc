@@ -16,3 +16,6 @@ apps/oracle/results/
 
 # Client backups
 apps/web/vitest.config.ts.backup**
+
+azure.json
+.env
